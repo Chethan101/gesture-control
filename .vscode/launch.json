@@ -1,0 +1,11 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "Gesture Control (browser, localhost:8000)", "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/start_web.py", "console": "integratedTerminal" },
+    { "name": "Gesture Control (desktop app, dry run)", "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/app.py", "args": ["--dry-run"], "console": "integratedTerminal" },
+    { "name": "Gesture Control (desktop app, controls laptop)", "type": "debugpy", "request": "launch",
+      "program": "${workspaceFolder}/app.py", "console": "integratedTerminal" }
+  ]
+}

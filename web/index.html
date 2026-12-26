@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gesture Control</title>
+<style>
+  :root {
+    --bg: #0f1218; --panel: #171c25; --line: #2a3140; --fg: #e9edf3; --muted: #9aa4b4;
+    --mouse: #3fa0ff; --scroll: #ffc23c; --volume: #c05aff; --slides: #4fdc8a; --paused: #8a8f99;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  .app { display: grid; grid-template-columns: 1fr 340px; height: 100%; }
+  /* slide deck */
+  .deck { position: relative; overflow: hidden; }
+  .slide { position: absolute; inset: 0; padding: 56px 64px; display: flex; flex-direction: column; gap: 18px;
+           transition: transform .45s ease, opacity .45s ease; opacity: 0; transform: translateX(60px); pointer-events: none; }
+  .slide.on { opacity: 1; transform: none; pointer-events: auto; }
+  .slide.left { transform: translateX(-60px); }
+  .slide h1 { font-size: 2.6rem; margin: 0; letter-spacing: -.02em; text-wrap: balance; }
+  .slide h2 { font-size: 1.9rem; margin: 0; }
+  .slide p, .slide li { color: var(--muted); font-size: 1.15rem; max-width: 62ch; }
+  .eyebrow { text-transform: uppercase; letter-spacing: .12em; font-size: .8rem; color: var(--slides); }
+  .pipeline { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: .95rem; }
+  .pipeline span { background: var(--panel); border: 1px solid var(--line); padding: 8px 12px; border-radius: 6px; }
+  .pipeline b { color: var(--muted); font-weight: 400; }
+  .btns { display: flex; gap: 16px; flex-wrap: wrap; }
+  .btns button { font: inherit; font-size: 1.2rem; padding: 22px 30px; border-radius: 10px; border: 2px solid var(--line);
+                 background: var(--panel); color: var(--fg); cursor: pointer; min-width: 170px; }
+  .btns button.hit { border-color: var(--mouse); background: #183150; }
+  .scrollbox { flex: 1; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px 20px; background: var(--panel); max-width: 720px; }
+  .scrollbox li { padding: 10px 0; border-bottom: 1px solid var(--line); list-style: none; color: var(--fg); }
+  /* sample dashboard */
+  .dash { padding-top: 40px; gap: 14px; overflow-y: auto; }
+  .slide .howto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; max-width: 1300px; }
+  .slide .howto li { max-width: none; font-size: .88rem; line-height: 1.4; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .slide .howto li b { display: block; color: var(--fg); font-size: 1rem; margin-bottom: 2px; }
+  .slide .howto li.key { border-color: var(--mouse); }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; max-width: 1300px; }
+  .bar .stats { margin-left: auto; font-size: .95rem; }
+  .rooms { display: flex; flex-wrap: wrap; gap: 10px; }
+  .rooms button, .card button { font: inherit; padding: 12px 20px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
+  .rooms button[aria-selected="true"] { border-color: var(--mouse); background: #183150; color: var(--fg); }
+  .dgrid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; max-width: 1300px; }
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(110px, 1fr); gap: 12px; }
+  .dev { font: inherit; text-align: left; padding: 16px 18px; border-radius: 12px; border: 2px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; display: grid; align-content: space-between; }
+  .dev .ic { font-size: 1.9rem; filter: grayscale(1); opacity: .5; }
+  .dev small { color: var(--muted); font-size: .9rem; }
+  .dev.on { border-color: var(--slides); background: #15291f; }
+  .dev.on .ic { filter: none; opacity: 1; }
+  .dev.on small { color: var(--slides); }
+  .dcol { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; }
+  .card h3 { margin: 0; font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); font-weight: 600; }
+  .card .row { display: flex; align-items: center; gap: 12px; }
+  .card .row span { flex: 1; }
+  .dash .scrollbox { max-width: none; min-height: 140px; padding: 4px 16px; margin: 0; }
+  .dash .scrollbox li { font-size: .92rem; padding: 8px 0; color: var(--muted); }
+  .dash .scrollbox li time { color: var(--fg); font-variant-numeric: tabular-nums; margin-right: 8px; }
+  button.hover { outline: 3px solid var(--mouse); outline-offset: 3px; }
+  button.pressed { transform: scale(.96); }
+  @media (max-width: 1200px) { .slide .howto { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dgrid { grid-template-columns: 1fr; } }
+  .dots { position: absolute; bottom: 20px; left: 64px; display: flex; gap: 8px; }
+  .dots i { width: 28px; height: 4px; border-radius: 2px; background: var(--line); }
+  .dots i.on { background: var(--slides); }
+  /* side panel */
+  aside { background: var(--panel); border-left: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+  .cam { position: relative; aspect-ratio: 4/3; background: #000; border-radius: 8px; overflow: hidden; }
+  .cam canvas { width: 100%; height: 100%; display: block; }
+  .cam .msg[hidden] { display: none; }
+  .cam .msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--muted); font-size: .9rem; }
+  .mode { font-size: 1.6rem; font-weight: 700; letter-spacing: .04em; }
+  .action { min-height: 1.5em; color: var(--fg); }
+  .legend { display: grid; gap: 6px; font-size: .9rem; color: var(--muted); margin: 0; padding: 0; list-style: none; }
+  .legend li { display: flex; gap: 10px; padding: 6px 8px; border-radius: 6px; }
+  .legend li.on { background: #222a37; color: var(--fg); }
+  .legend b { min-width: 64px; }
+  .meter { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 50%; background: var(--volume); transition: width .15s; }
+  .stats { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; }
+  #start { font: inherit; font-weight: 700; padding: 12px; border-radius: 8px; border: 0; background: var(--slides); color: #062614; cursor: pointer; }
+  #camsel { font: inherit; font-size: .9rem; padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
+  #camsel[hidden] { display: none; }
+  #start:focus-visible, #camsel:focus-visible, .btns button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  #cursor { position: fixed; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; border: 3px solid var(--mouse);
+            pointer-events: none; z-index: 10; display: none; transition: transform .1s;
+            /* fills up while the ring is held still on a button (hold-to-click) */
+            background: conic-gradient(color-mix(in srgb, var(--mouse) 60%, transparent) calc(var(--p, 0) * 360deg), transparent 0); }
+  #cursor.click { transform: scale(.6); background: var(--mouse); }
+  @media (max-width: 900px) { .app { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } aside { border-left: 0; border-top: 1px solid var(--line); } .slide { padding: 28px 20px; } }
+  @media (prefers-reduced-motion: reduce) { .slide { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <main class="deck" id="deck">
+    <section class="slide dash on">
+      <div class="eyebrow">Try it · sample dashboard</div>
+      <h2>Smart home</h2>
+      <ol class="howto">
+        <li><b>☝ Point</b>Raise only your index finger. The blue ring follows your fingertip, and the button under it lights up.</li>
+        <li class="key"><b>🤏 Click</b>Ring on a button, then touch your thumb to your index fingertip and open again. Or hold the ring still for 1.5 s.</li>
+        <li><b>✌ Scroll</b>Two fingers up, move your hand up or down to scroll the Activity list.</li>
+        <li><b>🤟 Volume</b>Three fingers up, move your hand up or down to change the music volume.</li>
+        <li><b>✋ Change page</b>Open palm, swipe right for the next page, left to go back.</li>
+        <li><b>✊ Stop</b>Make a fist to pause. Nothing happens until you show another gesture.</li>
+      </ol>
+      <div class="bar">
+        <div class="rooms" id="rooms" role="tablist"></div>
+        <div class="stats" id="dsum"></div>
+      </div>
+      <div class="dgrid">
+        <div class="tiles" id="tiles"></div>
+        <div class="dcol">
+          <div class="card">
+            <h3>Music</h3>
+            <div class="row"><span id="song">Lo-fi beats · paused</span><button type="button" id="play">▶ Play</button></div>
+            <div><div class="stats">Volume <span id="dvolv">50</span>%</div><div class="meter"><i id="dvol"></i></div></div>
+          </div>
+          <div class="card" style="flex:1; min-height:0; grid-template-rows:auto 1fr">
+            <h3>Activity · scroll with two fingers</h3>
+            <ul class="scrollbox" id="dlog"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="slide">
+      <div class="eyebrow">Mini project · Computer vision</div>
+      <h1>Gesture Control: touch-free laptop control with your hand</h1>
+      <p>Show an <b>open palm</b> and swipe right to go to the next slide. Everything on this page is driven by your webcam.</p>
+    </section>
+    <section class="slide">
+      <div class="eyebrow">Problem</div>
+      <h2>Why touch-free?</h2>
+      <ul>
+        <li>Dirty or gloved hands: kitchens, labs, hospitals, workshops</li>
+        <li>Presenting without a clicker</li>
+        <li>Accessibility for people who struggle with a mouse or touchpad</li>
+      </ul>
+    </section>
+    <section class="slide">
+      <div class="eyebrow">How it works</div>
+      <h2>Pipeline</h2>
+      <div class="pipeline"><span>Webcam frame</span><b>→</b><span>Palm detector</span><b>→</b><span>21 hand landmarks</span><b>→</b><span>Finger states</span><b>→</b><span>Mode + safety checks</span><b>→</b><span>Action</span></div>
+      <p>A finger is "up" when its tip is farther from the wrist than its middle joint, which works at any hand angle. A mode switches only after 3 consistent frames, and no action fires while the hand is changing shape.</p>
+    </section>
+    <section class="slide">
+      <div class="eyebrow">Try it: mouse</div>
+      <h2>Point with one finger, pinch to click</h2>
+      <div class="btns">
+        <button type="button" id="b1">Option A</button><button type="button" id="b2">Option B</button><button type="button" id="b3">Option C</button>
+      </div>
+      <p id="clicked">Nothing clicked yet.</p>
+    </section>
+    <section class="slide">
+      <div class="eyebrow">Try it: scroll</div>
+      <h2>Two fingers, move your hand up or down</h2>
+      <ul class="scrollbox" id="scrollbox"></ul>
+    </section>
+    <section class="slide">
+      <div class="eyebrow">Results</div>
+      <h2>What was tested</h2>
+      <ul>
+        <li>16 unit tests on the gesture logic with synthetic hands</li>
+        <li>Recorded-clip test: all 4 gestures recognised in order, about 50 fps on a laptop CPU</li>
+        <li>Two bugs found by testing and fixed: a false click and a scroll spike during gesture changes</li>
+        <li>Limitations: one hand at a time; needs reasonable lighting</li>
+      </ul>
+    </section>
+    <div class="dots" id="dots"></div>
+  </main>
+  <aside>
+    <div class="cam"><canvas id="cam" width="640" height="480"></canvas><div class="msg" id="msg">Press Start and allow camera access.</div></div>
+    <button id="start" type="button">Start camera</button>
+    <select id="camsel" aria-label="Camera" title="Black picture or a spinner? Pick your real webcam here." hidden></select>
+    <div><div class="mode" id="mode" style="color:var(--paused)">PAUSED</div><div class="action" id="action"></div></div>
+    <ul class="legend" id="legend">
+      <li data-m="MOUSE"><b>☝ 1</b>Point · pinch or hold = click</li>
+      <li data-m="SCROLL"><b>✌ 2</b>Scroll up / down</li>
+      <li data-m="VOLUME"><b>3</b>Volume up / down</li>
+      <li data-m="SLIDES"><b>✋ palm</b>Swipe = next / prev slide</li>
+      <li data-m="PAUSED" class="on"><b>✊ fist</b>Pause (safety)</li>
+    </ul>
+    <div><div class="stats">Volume <span id="volv">50</span>%</div><div class="meter"><i id="vol"></i></div></div>
+    <div class="stats" id="stats">camera off</div>
+  </aside>
+</div>
+<div id="cursor"></div>
+
+<script type="module">
+import { HandLandmarker, FilesetResolver } from "./lib/vision_bundle.mjs";
+
+// ---------- gesture logic: a JavaScript port of controller.py (same thresholds) ----------
+const WRIST = 0, THUMB_IP = 3, THUMB_TIP = 4, INDEX_MCP = 5, MIDDLE_MCP = 9, PINKY_MCP = 17;
+const TIPS = { index: 8, middle: 12, ring: 16, pinky: 20 }, PIPS = { index: 6, middle: 10, ring: 14, pinky: 18 };
+const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function classify(lm) {
+  const f = {};
+  for (const k in TIPS) f[k] = d(lm[TIPS[k]], lm[WRIST]) > 1.1 * d(lm[PIPS[k]], lm[WRIST]);
+  if (f.index && f.middle && f.ring && f.pinky) return "SLIDES";
+  if (f.pinky) return "PAUSED";
+  const key = `${+f.index}${+f.middle}${+f.ring}`;
+  return { "100": "MOUSE", "110": "SCROLL", "111": "VOLUME" }[key] || "PAUSED";
+}
+class GestureController {
+  constructor(o = {}) {
+    Object.assign(this, { smoothing: .35, box: [.15, .15, .85, .75], pinchRatio: .32, swipeDist: .22, swipeWindow: .4,
+      cooldown: .8, scrollGain: 1500, volumeStep: .04, modeFrames: 3, maxJump: .04 }, o);
+    this.mode = "PAUSED"; this.cand = null; this.candN = 0; this.reset(); this.lastFire = -1e9;
+  }
+  reset() { this.cursor = null; this.pinched = false; this.lastY = null; this.volAnchor = null; this.trail = []; }
+  setMode(m) {
+    if (m === this.cand) this.candN++; else { this.cand = m; this.candN = 1; }
+    if (this.candN >= this.modeFrames && m !== this.mode) { this.mode = m; this.reset(); }
+  }
+  update(lm, t) {
+    if (!lm) { this.setMode("PAUSED"); return []; }
+    const g = classify(lm); this.setMode(g);
+    if (g !== this.mode) { this.lastY = null; this.pinched = true; return []; }   // mid-change: no actions
+    const mean = idx => [0, 1].map(k => idx.reduce((s, i) => s + lm[i][k], 0) / idx.length);
+    const palm = mean([WRIST, INDEX_MCP, MIDDLE_MCP, PINKY_MCP]), size = d(lm[WRIST], lm[MIDDLE_MCP]) || 1e-6;
+    const acts = [];
+    if (this.mode === "MOUSE") {
+      const [x0, y0, x1, y1] = this.box, tip = lm[TIPS.index];
+      const tgt = [Math.min(1, Math.max(0, (tip[0] - x0) / (x1 - x0))), Math.min(1, Math.max(0, (tip[1] - y0) / (y1 - y0)))];
+      this.cursor = this.cursor ? tgt.map((v, i) => this.smoothing * v + (1 - this.smoothing) * this.cursor[i]) : tgt;
+      acts.push(["move", ...this.cursor]);
+      const pinched = d(lm[THUMB_TIP], lm[TIPS.index]) / size < this.pinchRatio;
+      if (pinched && !this.pinched && t - this.lastFire > this.cooldown / 2) { acts.push(["click"]); this.lastFire = t; }
+      this.pinched = pinched;
+    } else if (this.mode === "SCROLL") {
+      const y = palm[1];
+      if (this.lastY !== null && Math.abs(this.lastY - y) < this.maxJump) {
+        const amt = Math.round((this.lastY - y) * this.scrollGain); if (amt) acts.push(["scroll", amt]);
+      }
+      this.lastY = y;
+    } else if (this.mode === "VOLUME") {
+      const y = palm[1]; if (this.volAnchor === null) this.volAnchor = y;
+      while (this.volAnchor - y > this.volumeStep) { acts.push(["volume", "up"]); this.volAnchor -= this.volumeStep; }
+      while (y - this.volAnchor > this.volumeStep) { acts.push(["volume", "down"]); this.volAnchor += this.volumeStep; }
+    } else if (this.mode === "SLIDES") {
+      this.trail.push([t, palm[0]]);
+      while (this.trail.length && t - this.trail[0][0] > this.swipeWindow) this.trail.shift();
+      const dx = this.trail.at(-1)[1] - this.trail[0][1];
+      if (Math.abs(dx) > this.swipeDist && t - this.lastFire > this.cooldown) {
+        acts.push(["key", dx > 0 ? "right" : "left"]); this.lastFire = t; this.trail = [];
+      }
+    }
+    return acts;
+  }
+}
+
+// ---------- page ----------
+const $ = id => document.getElementById(id);
+const slides = [...document.querySelectorAll(".slide")];
+let cur = 0, volume = 50;
+slides.forEach(() => $("dots").appendChild(document.createElement("i")));
+const showSlide = n => {
+  cur = Math.max(0, Math.min(slides.length - 1, n));
+  slides.forEach((s, i) => { s.classList.toggle("on", i === cur); s.classList.toggle("left", i < cur); });
+  [...$("dots").children].forEach((e, i) => e.classList.toggle("on", i === cur));
+};
+showSlide(0);
+for (let i = 1; i <= 40; i++) { const li = document.createElement("li"); li.textContent = `Row ${i}: scrolled with two fingers`; $("scrollbox").appendChild(li); }
+document.querySelectorAll(".btns button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".btns button").forEach(x => x.classList.remove("hit")); b.classList.add("hit");
+  $("clicked").textContent = `You clicked ${b.textContent} with a pinch.`;
+}));
+
+// sample dashboard: every control is a plain button, so a pinch (or hold) clicks it just like a mouse would
+const DEVICES = [["lights", "💡", "Lights", .06], ["fan", "🌀", "Fan", .07], ["ac", "❄️", "Air conditioner", 1.2], ["tv", "📺", "TV", .1]];
+const homes = { "Living room": { lights: true, fan: false, ac: true, tv: false },
+                "Kitchen": { lights: true, fan: true, ac: false, tv: false },
+                "Bedroom": { lights: false, fan: false, ac: false, tv: true } };
+let room = "Living room", playing = false;
+const clock = (dt = 0) => new Date(Date.now() - dt).toTimeString().slice(0, 5);
+function logEvent(text, dt) {
+  const li = document.createElement("li"), t = document.createElement("time");
+  t.textContent = clock(dt); li.append(t, text); $("dlog").prepend(li);
+}
+function renderDash() {
+  [...$("rooms").children].forEach(b => b.setAttribute("aria-selected", b.textContent === room));
+  const st = homes[room];
+  for (const b of $("tiles").children) {
+    const on = st[b.dataset.dev]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+    b.querySelector("small").textContent = on ? "On · tap to turn off" : "Off · tap to turn on";
+  }
+  const all = Object.values(homes).flatMap(Object.entries).filter(([, on]) => on);
+  const kw = all.reduce((s, [k]) => s + DEVICES.find(dv => dv[0] === k)[3], 0);
+  $("dsum").textContent = `${all.length} devices on · ${kw.toFixed(2)} kW now`;
+}
+for (const r in homes) {
+  const b = document.createElement("button"); b.type = "button"; b.setAttribute("role", "tab"); b.textContent = r;
+  b.addEventListener("click", () => { if (room !== r) { room = r; logEvent(`Switched to ${r}`); renderDash(); } });
+  $("rooms").appendChild(b);
+}
+for (const [key, icon, name] of DEVICES) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "dev"; b.dataset.dev = key;
+  b.innerHTML = `<span class="ic" aria-hidden="true">${icon}</span><span><b>${name}</b><br><small></small></span>`;
+  b.addEventListener("click", () => {
+    const st = homes[room]; st[key] = !st[key];
+    logEvent(`${room}: ${name} turned ${st[key] ? "on" : "off"}`); renderDash();
+  });
+  $("tiles").appendChild(b);
+}
+$("play").addEventListener("click", () => {
+  playing = !playing; $("play").textContent = playing ? "⏸ Pause" : "▶ Play";
+  $("song").textContent = `Lo-fi beats · ${playing ? "playing" : "paused"}`; logEvent(`Music ${playing ? "playing" : "paused"}`);
+});
+[["Kitchen: Fan turned on", 41], ["Bedroom: TV turned on", 55], ["Living room: Air conditioner turned on", 70],
+ ["Kitchen: Lights turned on", 92], ["Bedroom: Lights turned off", 130], ["Front door locked", 160], ["Living room: Lights turned on", 185],
+ ["Garden sprinkler finished", 240], ["Bedroom: Air conditioner turned off", 300], ["Kitchen: Oven preheated", 360],
+ ["Living room: TV turned off", 420], ["Front door unlocked", 480], ["Morning scene started", 540]]
+  .reverse().forEach(([text, min]) => logEvent(text, min * 60e3));
+renderDash();
+
+addEventListener("keydown", e => { if (e.key === "ArrowRight") showSlide(cur + 1); if (e.key === "ArrowLeft") showSlide(cur - 1); });
+
+const COLORS = { MOUSE: "--mouse", SCROLL: "--scroll", VOLUME: "--volume", SLIDES: "--slides", PAUSED: "--paused" };
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const cursorEl = $("cursor"); let actionTimer;
+window.__log = [];
+let audio;
+function beep() {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = 300 + volume * 6; g.gain.value = volume / 400;
+  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + .08);
+}
+// Clicking helpers: the button under the ring is highlighted; holding still on it for DWELL seconds clicks it
+// (for anyone who finds pinching awkward), and a pinch that nudges the ring just off a button still clicks it.
+const DWELL = 1.5, SLIP = .4;
+let hoverBtn = null, lastBtn = null, lastBtnAt = 0, dwellStart = 0, dwellDone = false;
+function setHover(btn, now) {
+  if (btn === hoverBtn) return;
+  if (hoverBtn) { hoverBtn.classList.remove("hover"); lastBtn = hoverBtn; lastBtnAt = now; }
+  hoverBtn = btn; btn?.classList.add("hover");
+  dwellStart = now; dwellDone = false; cursorEl.style.setProperty("--p", 0);
+}
+function press(btn) {
+  cursorEl.classList.add("click"); setTimeout(() => cursorEl.classList.remove("click"), 150);
+  dwellDone = true; cursorEl.style.setProperty("--p", 0);
+  if (!btn) return false;
+  btn.classList.add("pressed"); setTimeout(() => btn.classList.remove("pressed"), 150);
+  btn.click(); return true;
+}
+function perform(a, mode) {
+  let text = "";
+  const now = performance.now() / 1000;
+  if (a[0] === "move") {
+    const x = a[1] * innerWidth, y = a[2] * innerHeight;
+    cursorEl.style.display = "block"; cursorEl.style.left = x + "px"; cursorEl.style.top = y + "px";
+    setHover(document.elementFromPoint(x, y)?.closest("button:not(:disabled)") ?? null, now);
+    if (!hoverBtn || dwellDone) return;
+    const p = Math.min(1, (now - dwellStart) / DWELL);
+    cursorEl.style.setProperty("--p", p);
+    if (p < 1) return;
+    press(hoverBtn); text = "click (held still)";
+  } else if (a[0] === "click") {
+    const btn = hoverBtn ?? (now - lastBtnAt < SLIP ? lastBtn : null);
+    text = press(btn) ? "click" : "pinch: no button under the ring";
+  } else if (a[0] === "scroll") {
+    const box = slides[cur].querySelector(".scrollbox"); if (box) box.scrollTop -= a[1];
+    text = `scroll ${a[1] > 0 ? "up" : "down"}`;
+  } else if (a[0] === "volume") {
+    volume = Math.max(0, Math.min(100, volume + (a[1] === "up" ? 5 : -5)));
+    for (const [bar, label] of [["vol", "volv"], ["dvol", "dvolv"]]) { $(bar).style.width = volume + "%"; $(label).textContent = volume; }
+    beep(); text = `volume ${a[1]}`;
+  } else if (a[0] === "key") {
+    showSlide(cur + (a[1] === "right" ? 1 : -1)); text = a[1] === "right" ? "next slide" : "previous slide";
+  }
+  window.__log.push([mode, text]);
+  $("action").textContent = "→ " + text;
+  clearTimeout(actionTimer); actionTimer = setTimeout(() => $("action").textContent = "", 1500);
+}
+function setModeUI(m) {
+  $("mode").textContent = m; $("mode").style.color = `var(${COLORS[m]})`;
+  document.querySelectorAll("#legend li").forEach(li => li.classList.toggle("on", li.dataset.m === m));
+  if (m !== "MOUSE") { cursorEl.style.display = "none"; setHover(null, performance.now() / 1000); }
+}
+
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+const canvas = $("cam"), ctx = canvas.getContext("2d");
+const ctrl = new GestureController();
+let landmarker, video, lastVT = -1, frames = 0, t0 = 0, shownMode = "";
+
+function loop() {
+  requestAnimationFrame(loop);
+  if (video.readyState < 2 || video.ended || !video.videoWidth || video.currentTime === lastVT) return;
+  lastVT = video.currentTime;
+  let res;
+  try { res = landmarker.detectForVideo(video, performance.now()); }
+  catch (e) { console.warn("skipped a bad camera frame", e); return; }   // e.g. empty frame when a camera stutters
+  // mirror so moving your hand right moves things right
+  const lm = res.landmarks?.[0]?.map(p => [1 - p.x, p.y]) ?? null;
+  const acts = ctrl.update(lm, performance.now() / 1000);
+  if (ctrl.mode !== shownMode) { shownMode = ctrl.mode; setModeUI(shownMode); }
+  for (const a of acts) perform(a, ctrl.mode);
+  ctx.save(); ctx.translate(canvas.width, 0); ctx.scale(-1, 1); ctx.drawImage(video, 0, 0, canvas.width, canvas.height); ctx.restore();
+  if (lm) {
+    const W = canvas.width, H = canvas.height; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
+    for (const [a, b] of BONES) { ctx.beginPath(); ctx.moveTo(lm[a][0] * W, lm[a][1] * H); ctx.lineTo(lm[b][0] * W, lm[b][1] * H); ctx.stroke(); }
+    ctx.fillStyle = cssVar(COLORS[ctrl.mode]);
+    for (const p of lm) { ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, 4, 0, 7); ctx.fill(); }
+  }
+  frames++;
+  $("stats").textContent = `${(frames / ((performance.now() - t0) / 1000)).toFixed(0)} fps · ${lm ? "hand found" : "no hand"}`;
+  window.__state = { mode: ctrl.mode, slide: cur, volume, hand: !!lm };
+}
+
+async function start() {
+  $("start").disabled = true; $("msg").textContent = "Loading hand model…";
+  try {
+    audio = new (window.AudioContext || window.webkitAudioContext)();
+    const fileset = await FilesetResolver.forVisionTasks(new URL("./lib/wasm", location.href).href);
+    const make = delegate => HandLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: "./models/hand_landmarker.task", delegate }, runningMode: "VIDEO", numHands: 1 });
+    // GPU is fastest on most laptops; open http://localhost:8000/#cpu if your graphics driver misbehaves
+    if (location.hash.includes("cpu")) landmarker = await make("CPU");
+    else try { landmarker = await make("GPU"); } catch { landmarker = await make("CPU"); }
+    $("msg").textContent = "Waiting for camera permission…";
+    video = document.createElement("video"); video.muted = true; video.playsInline = true;
+    let saved = null;
+    try { saved = localStorage.getItem("camera"); } catch {}
+    try { await openCamera(saved); } catch (e) { if (!saved || e.name === "NotAllowedError") throw e; await openCamera(null); }
+    await listCameras();
+    $("msg").hidden = true; $("start").textContent = "Camera running"; t0 = performance.now(); loop();
+  } catch (e) {
+    $("start").disabled = false;
+    $("msg").textContent = e.name === "NotAllowedError" ? "Camera blocked. Allow it in the address bar, then press Start again."
+      : e.name === "NotFoundError" ? "No camera found." : "Could not start: " + (e.message || e);
+  }
+}
+// Some laptops expose virtual cameras (Phone Link, OBS, meeting apps) that send a black or "loading" picture,
+// and the browser may pick one of those by default, so let the user choose.
+async function openCamera(deviceId) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+    video: { width: 640, height: 480, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) } });
+  video.srcObject?.getTracks().forEach(t => t.stop());
+  video.srcObject = stream; lastVT = -1;
+  await video.play();
+}
+async function listCameras() {
+  const sel = $("camsel"), current = video.srcObject.getVideoTracks()[0]?.getSettings().deviceId;
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+  sel.replaceChildren(...cams.map((d, i) => new Option(d.label || `Camera ${i + 1}`, d.deviceId, false, d.deviceId === current)));
+  sel.hidden = cams.length < 2;
+}
+$("camsel").addEventListener("change", async e => {
+  const id = e.target.value;
+  try { await openCamera(id); try { localStorage.setItem("camera", id); } catch {} }
+  catch (err) { $("stats").textContent = "could not open that camera: " + (err.message || err.name); }
+});
+$("start").addEventListener("click", start);
+if (location.hash.includes("auto")) start();
+</script>
+</body>
+</html>

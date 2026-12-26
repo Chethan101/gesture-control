@@ -1,0 +1,5 @@
+# Ready-made MediaPipe files, not code of this project
+web/lib/** linguist-vendored -text
+models/mp_*.py linguist-vendored
+*.onnx binary
+*.task binary
